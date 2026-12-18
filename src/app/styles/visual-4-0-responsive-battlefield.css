@@ -1,0 +1,1106 @@
+/* ========================================================================== 
+   RuneForge Visual 4.0 — Responsive Battlefield Foundation
+   Presentation only. The goal is to keep the tactical board, both deployment
+   lanes, the player's hand and the primary action surface inside short desktop
+   viewports without changing gameplay state, hit targets or engine behavior.
+   ========================================================================== */
+
+/* The existing visual stack is intentionally desktop-cinematic. This final
+   layer converts short desktop/notebook viewports into a bounded tactical
+   surface instead of allowing the document itself to grow beyond the screen. */
+@media (min-width: 901px) and (max-height: 900px) {
+  .tcg-arena {
+    --rf-v4-board-card-w: clamp(70px, 9.45dvh, 82px);
+    --rf-v4-board-card-h: clamp(99px, 13.36dvh, 116px);
+    --rf-v4-hand-card-w: clamp(86px, 11.6dvh, 104px);
+    --rf-v4-hand-card-h: clamp(122px, 16.4dvh, 147px);
+    box-sizing: border-box;
+    height: 100dvh;
+    min-height: 100dvh;
+    max-height: 100dvh;
+    overflow: hidden;
+  }
+
+  .tcg-arena > .mx-auto {
+    box-sizing: border-box;
+    width: min(1320px, 100%);
+    height: 100%;
+    min-height: 0 !important;
+    max-height: 100%;
+    overflow: hidden;
+    padding-bottom: max(0px, env(safe-area-inset-bottom));
+  }
+
+  /* Header and turn rail stay readable but stop consuming the vertical budget
+     that belongs to the two deployment lanes and the hand. */
+  .tcg-arena .tcg-match-header {
+    min-height: 30px;
+    flex: 0 0 30px;
+    padding: 2px 12px;
+  }
+
+  .tcg-arena .tcg-match-brand small {
+    display: none;
+  }
+
+  .tcg-arena .match-command-rail {
+    min-height: 28px;
+    flex: 0 0 28px;
+    margin: 1px 10px;
+    padding-block: 1px;
+  }
+
+  /* These two surfaces duplicate information already present in the player
+     plates and turn rail. On short notebooks they no longer push the actual
+     battlefield below the fold. */
+  .tcg-arena .board-status-strip,
+  .tcg-arena .archetype-tracker {
+    display: none;
+  }
+
+  /* Special-mode briefing remains fully available, but floats over the arena
+     rather than adding an entire briefing panel to the flex column. */
+  .tcg-arena aside[data-mode-mission] {
+    position: absolute;
+    z-index: 38;
+    top: 64px;
+    right: 10px;
+    width: min(420px, calc(100% - 20px));
+    max-height: calc(100dvh - 128px);
+    margin: 0 !important;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .tcg-arena .encounter-banner {
+    min-height: 34px;
+    max-height: 34px;
+    flex: 0 0 34px;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 7px;
+    margin: 0 10px 2px;
+    padding: 4px 8px;
+    overflow: hidden;
+  }
+
+  .tcg-arena .encounter-banner p,
+  .tcg-arena .encounter-banner strong em {
+    display: none;
+  }
+
+  /* Player plates are deliberately compact; the tactical resources remain
+     visible while ornamental hand/avatar geometry yields height. */
+  .tcg-arena .tcg-playerbar {
+    min-height: 42px;
+    max-height: 42px;
+    flex: 0 0 42px;
+    padding: 3px 12px;
+  }
+
+  .tcg-arena .tcg-avatar {
+    width: 30px;
+    height: 30px;
+  }
+
+  .tcg-arena .tcg-opponent-hand {
+    display: none;
+  }
+
+  .tcg-arena .tcg-mana-panel {
+    min-width: 96px;
+    padding: 3px 6px;
+  }
+
+  .tcg-arena .tcg-nexus {
+    min-width: 82px;
+    min-height: 34px;
+  }
+
+  .tcg-arena .tcg-nexus-gem {
+    width: 30px;
+    height: 30px;
+    flex-basis: 30px;
+  }
+
+  /* Both board rows get deterministic viewport-relative geometry. Horizontal
+     scrolling remains available only when an unusually dense row needs it;
+     the document itself never scrolls just to reach the rival field. */
+  .tcg-arena .tcg-row {
+    box-sizing: border-box;
+    min-height: 0 !important;
+    height: calc(var(--rf-v4-board-card-h) + 8px);
+    flex: 0 0 calc(var(--rf-v4-board-card-h) + 8px);
+    padding-top: 4px;
+    padding-bottom: 4px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-inline: contain;
+  }
+
+  .tcg-arena .tcg-row .card-shell {
+    width: var(--rf-v4-board-card-w);
+    height: var(--rf-v4-board-card-h);
+  }
+
+  /* The conflict altar is the only flexible vertical band. During quiet phases
+     it contracts; during combat it receives the remaining height and scrolls
+     internally only if a many-lane combat genuinely needs more room. */
+  .tcg-arena .tcg-row[data-bench-side="ai"] + .relative.flex-1 {
+    min-height: 48px !important;
+    flex: 1 1 64px !important;
+    margin-inline: 5px;
+    padding: 3px 8px !important;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .tcg-arena .tcg-row[data-bench-side="ai"] + .relative.flex-1 > .mb-2 {
+    margin-bottom: 2px;
+  }
+
+  .tcg-arena .match-last-action {
+    margin-block: 2px;
+    padding-block: 3px;
+  }
+
+  /* The hand remains a first-class surface, but scales against viewport height
+     instead of keeping the old fixed 150–218px desktop shelf. */
+  .tcg-arena .player-hand-shell {
+    box-sizing: border-box;
+    min-height: 0 !important;
+    height: calc(var(--rf-v4-hand-card-h) + 6px);
+    flex: 0 0 calc(var(--rf-v4-hand-card-h) + 6px) !important;
+    overflow: hidden;
+  }
+
+  .tcg-arena .mobile-hand-toggle {
+    display: none;
+  }
+
+  .tcg-arena .tcg-hand {
+    box-sizing: border-box;
+    min-height: 0 !important;
+    height: 100% !important;
+    padding: 2px 12px 1px;
+    gap: 4px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-inline: contain;
+  }
+
+  .tcg-arena .tcg-hand .tcg-hand-card .card-shell {
+    width: var(--rf-v4-hand-card-w);
+    height: var(--rf-v4-hand-card-h);
+  }
+
+  .tcg-arena .tcg-hand-card,
+  .tcg-arena .tcg-hand-card:first-child {
+    margin-top: -2px !important;
+  }
+
+  .tcg-arena .tcg-hand-card {
+    margin-left: -10px;
+  }
+
+  .tcg-arena .tcg-hand-card:first-child {
+    margin-left: 0;
+  }
+
+  .tcg-arena .tcg-hand-card:hover,
+  .tcg-arena .tcg-hand-card:focus-within {
+    transform: translateY(-6px) rotate(0deg) scale(1.035);
+  }
+
+  /* Primary actions never wrap into a second row on a notebook. If an unusual
+     mode exposes more controls than fit, only this small rail scrolls. */
+  .tcg-arena .tcg-actions {
+    box-sizing: border-box;
+    min-height: 36px;
+    max-height: 42px;
+    flex: 0 0 auto;
+    flex-wrap: nowrap !important;
+    justify-content: center;
+    gap: 6px !important;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 2px 8px !important;
+    overscroll-behavior-inline: contain;
+  }
+
+  .tcg-arena .tcg-actions .btn-primary,
+  .tcg-arena .tcg-actions .btn-attack,
+  .tcg-arena .tcg-actions .btn-ghost {
+    min-height: 32px;
+    padding-block: 4px;
+    white-space: nowrap;
+  }
+
+  .tcg-arena .attack-forecast {
+    min-height: 30px;
+    padding: 2px 7px;
+  }
+
+  .tcg-arena .attack-forecast strong {
+    font-size: 18px;
+  }
+
+  /* Battle log stays accessible but becomes an overlay drawer. A closed log no
+     longer steals the final 30–40px that used to push the rival board away. */
+  .tcg-arena .tcg-log {
+    position: absolute;
+    z-index: 42;
+    top: 32px;
+    right: 10px;
+    width: min(320px, calc(100% - 20px));
+    max-height: 30px;
+    margin: 0;
+    overflow: hidden;
+    border: 1px solid rgba(235, 199, 126, .09);
+    border-radius: 8px;
+    padding: 4px 8px;
+    background: rgba(2, 4, 7, .94) !important;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, .34);
+  }
+
+  .tcg-arena .tcg-log[open] {
+    max-height: min(42dvh, 280px);
+    overflow-y: auto;
+  }
+
+  .tcg-arena .tcg-log summary {
+    font-size: 9px;
+  }
+}
+
+/* 720p-class laptops need a second density floor. The tactical contract stays
+   the same; only card chrome and the center's optional last-action copy yield. */
+@media (min-width: 901px) and (max-height: 760px) {
+  .tcg-arena {
+    --rf-v4-board-card-w: clamp(66px, 9.2dvh, 72px);
+    --rf-v4-board-card-h: clamp(93px, 13dvh, 102px);
+    --rf-v4-hand-card-w: clamp(80px, 11.2dvh, 88px);
+    --rf-v4-hand-card-h: clamp(113px, 15.8dvh, 124px);
+  }
+
+  .tcg-arena .tcg-match-header {
+    min-height: 28px;
+    flex-basis: 28px;
+  }
+
+  .tcg-arena .match-command-rail {
+    min-height: 26px;
+    flex-basis: 26px;
+  }
+
+  .tcg-arena .tcg-playerbar {
+    min-height: 38px;
+    max-height: 38px;
+    flex-basis: 38px;
+  }
+
+  .tcg-arena .tcg-row[data-bench-side="ai"] + .relative.flex-1 {
+    min-height: 42px !important;
+    flex-basis: 52px !important;
+  }
+
+  .tcg-arena .match-last-action {
+    display: none;
+  }
+
+  .tcg-arena .tcg-actions {
+    min-height: 34px;
+    max-height: 38px;
+  }
+}
+
+/* Landscape tablets share the same problem as notebooks: width is sufficient,
+   height is not. Keep the established touch/scroller behavior while bounding
+   the arena to the dynamic viewport. */
+@media (max-width: 900px) and (orientation: landscape) and (max-height: 700px) {
+  .tcg-arena {
+    height: 100dvh;
+    min-height: 100dvh;
+    max-height: 100dvh;
+    overflow: hidden;
+  }
+
+  .tcg-arena > .mx-auto {
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .tcg-arena .board-status-strip,
+  .tcg-arena .archetype-tracker {
+    display: none;
+  }
+
+  .tcg-arena .tcg-row[data-bench-side="ai"] + .relative.flex-1 {
+    min-height: 54px;
+    flex: 1 1 54px;
+    overflow-y: auto;
+  }
+
+  .tcg-arena .tcg-log {
+    display: none;
+  }
+}
+
+/* ========================================================================== 
+   RuneForge Visual 4.3 — Adaptive Touch Battlefield
+   Mobile is a composition, not a scaled desktop. The board remains bounded to
+   the dynamic viewport; secondary chrome yields, the hand becomes a deliberate
+   touch drawer, and all tactical rows keep local horizontal navigation.
+   ========================================================================== */
+@media (max-width: 900px) {
+  .tcg-arena {
+    --rf-v43-board-card-w: clamp(62px, 18vw, 76px);
+    --rf-v43-board-card-h: clamp(88px, 25.5vw, 108px);
+    --rf-v43-hand-card-w: clamp(86px, 24vw, 104px);
+    --rf-v43-hand-card-h: clamp(122px, 34vw, 147px);
+    box-sizing: border-box;
+    width: 100%;
+    height: 100dvh;
+    min-height: 100dvh;
+    max-height: 100dvh;
+    overflow: hidden;
+    padding-top: env(safe-area-inset-top);
+    padding-right: env(safe-area-inset-right);
+    padding-left: env(safe-area-inset-left);
+  }
+
+  .tcg-arena > .mx-auto {
+    position: relative;
+    box-sizing: border-box;
+    width: 100%;
+    height: calc(100dvh - env(safe-area-inset-top));
+    min-height: 0 !important;
+    max-height: calc(100dvh - env(safe-area-inset-top));
+    overflow: hidden;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .tcg-arena .tcg-match-header {
+    min-height: 32px;
+    max-height: 32px;
+    flex: 0 0 32px;
+    padding: 3px 8px;
+    gap: 6px;
+  }
+
+  .tcg-arena .tcg-match-brand {
+    font-size: 11px;
+    letter-spacing: .08em;
+  }
+
+  .tcg-arena .tcg-match-brand small,
+  .tcg-arena .tcg-match-status,
+  .tcg-arena .board-status-strip,
+  .tcg-arena .archetype-tracker,
+  .tcg-arena .tcg-opponent-hand {
+    display: none !important;
+  }
+
+  .tcg-arena .tcg-round-pill {
+    min-height: 26px;
+    display: inline-flex;
+    align-items: center;
+    padding-inline: 8px;
+    font-size: 9px;
+  }
+
+  .tcg-arena .match-command-rail {
+    min-height: 34px;
+    max-height: 34px;
+    flex: 0 0 34px;
+    margin: 1px 6px;
+    padding: 2px 6px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    white-space: nowrap;
+    scrollbar-width: none;
+    overscroll-behavior-inline: contain;
+  }
+
+  .tcg-arena .match-command-rail::-webkit-scrollbar,
+  .tcg-arena .tcg-row::-webkit-scrollbar,
+  .tcg-arena .tcg-hand::-webkit-scrollbar,
+  .tcg-arena .tcg-actions::-webkit-scrollbar {
+    display: none;
+  }
+
+  .tcg-arena .encounter-banner {
+    min-height: 30px;
+    max-height: 30px;
+    flex: 0 0 30px;
+    margin: 0 6px 1px;
+    padding: 3px 6px;
+    gap: 5px;
+    overflow: hidden;
+  }
+
+  .tcg-arena .encounter-banner p,
+  .tcg-arena .encounter-banner strong em {
+    display: none;
+  }
+
+  .tcg-arena .tcg-playerbar {
+    min-height: 40px;
+    max-height: 40px;
+    flex: 0 0 40px;
+    padding: 3px 8px;
+    gap: 6px;
+  }
+
+  .tcg-arena .tcg-avatar {
+    width: 30px;
+    height: 30px;
+  }
+
+  .tcg-arena .tcg-mana-panel {
+    min-width: 76px;
+    padding: 2px 5px;
+  }
+
+  .tcg-arena .tcg-nexus {
+    min-width: 70px;
+    min-height: 32px;
+  }
+
+  .tcg-arena .tcg-nexus-gem {
+    width: 28px;
+    height: 28px;
+    flex-basis: 28px;
+  }
+
+  .tcg-arena .tcg-divider {
+    flex: 0 0 1px;
+    margin: 0 6px;
+  }
+
+  .tcg-arena .tcg-row {
+    box-sizing: border-box;
+    min-height: 0 !important;
+    height: calc(var(--rf-v43-board-card-h) + 6px);
+    flex: 0 0 calc(var(--rf-v43-board-card-h) + 6px);
+    justify-content: flex-start !important;
+    gap: 5px !important;
+    padding: 3px 8px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scroll-snap-type: x proximity;
+    scroll-padding-inline: 10px;
+    overscroll-behavior-inline: contain;
+    touch-action: pan-x;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .tcg-arena .tcg-row > * {
+    scroll-snap-align: center;
+  }
+
+  .tcg-arena .tcg-row .card-shell {
+    width: var(--rf-v43-board-card-w);
+    height: var(--rf-v43-board-card-h);
+  }
+
+  .tcg-arena .tcg-row[data-bench-side="ai"] + .relative.flex-1 {
+    min-height: 52px !important;
+    flex: 1 1 72px !important;
+    margin: 0 4px;
+    padding: 3px 6px !important;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .tcg-arena .tcg-row[data-bench-side="ai"] + .relative.flex-1 > .mb-2 {
+    margin-bottom: 2px;
+  }
+
+  .tcg-arena .match-last-action {
+    display: none;
+  }
+
+  .tcg-arena aside[data-mode-mission] {
+    position: absolute;
+    z-index: 58;
+    top: 70px;
+    right: 6px;
+    left: 6px;
+    width: auto;
+    max-height: calc(100dvh - 150px);
+    margin: 0 !important;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  /* Collapsed hand occupies one deliberate touch-sized row. Expanding it turns
+     the cards into an overlay drawer, so inspecting a large hand never changes
+     the document height or pushes the rival board off-screen. */
+  .tcg-arena .player-hand-shell {
+    position: relative;
+    z-index: 46;
+    box-sizing: border-box;
+    min-height: 44px !important;
+    height: 44px;
+    flex: 0 0 44px !important;
+    overflow: visible;
+  }
+
+  .tcg-arena .mobile-hand-toggle {
+    display: flex !important;
+    width: 100%;
+    min-height: 44px;
+    height: 44px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 12px;
+    touch-action: manipulation;
+  }
+
+  .tcg-arena .player-hand-shell:not(.expanded) .tcg-hand {
+    display: none !important;
+  }
+
+  .tcg-arena .player-hand-shell.expanded {
+    position: absolute;
+    z-index: 64;
+    left: 0;
+    right: 0;
+    bottom: calc(50px + env(safe-area-inset-bottom));
+    height: min(44dvh, 360px);
+    max-height: min(44dvh, 360px);
+    flex-basis: auto !important;
+    border-top: 1px solid rgba(235, 199, 126, .25);
+    background: linear-gradient(180deg, rgba(7, 11, 17, .97), rgba(2, 4, 8, .995));
+    box-shadow: 0 -18px 44px rgba(0, 0, 0, .58);
+    backdrop-filter: blur(14px);
+  }
+
+  .tcg-arena .player-hand-shell.expanded .mobile-hand-toggle {
+    border-bottom: 1px solid rgba(255, 255, 255, .07);
+  }
+
+  .tcg-arena .player-hand-shell.expanded .tcg-hand {
+    display: flex !important;
+    box-sizing: border-box;
+    height: calc(100% - 44px) !important;
+    min-height: 0 !important;
+    justify-content: flex-start !important;
+    align-items: flex-end;
+    gap: 2px;
+    padding: 8px 14px 6px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scroll-snap-type: x proximity;
+    scroll-padding-inline: 16px;
+    overscroll-behavior-inline: contain;
+    touch-action: pan-x;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .tcg-arena .tcg-hand-card {
+    flex: 0 0 auto;
+    margin-left: -12px !important;
+    margin-top: 0 !important;
+    transform: none !important;
+    scroll-snap-align: center;
+  }
+
+  .tcg-arena .tcg-hand-card:first-child {
+    margin-left: 0 !important;
+  }
+
+  .tcg-arena .tcg-hand .tcg-hand-card .card-shell {
+    width: var(--rf-v43-hand-card-w);
+    height: var(--rf-v43-hand-card-h);
+  }
+
+  .tcg-arena .tcg-hand-card:hover,
+  .tcg-arena .tcg-hand-card:focus-within {
+    transform: translateY(-4px) scale(1.02) !important;
+  }
+
+  .tcg-arena .tcg-actions {
+    box-sizing: border-box;
+    min-height: 50px;
+    max-height: 50px;
+    flex: 0 0 50px;
+    justify-content: flex-start !important;
+    flex-wrap: nowrap !important;
+    gap: 6px !important;
+    padding: 3px 8px calc(3px + env(safe-area-inset-bottom)) !important;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-inline: contain;
+    touch-action: pan-x;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .tcg-arena .tcg-actions .btn-primary,
+  .tcg-arena .tcg-actions .btn-attack,
+  .tcg-arena .tcg-actions .btn-ghost,
+  .tcg-arena .targeting-hud button,
+  .tcg-arena .reaction-stack button {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 7px 11px;
+    white-space: nowrap;
+    touch-action: manipulation;
+  }
+
+  .tcg-arena .attack-forecast {
+    min-height: 40px;
+    flex: 0 0 auto;
+    padding: 4px 8px;
+  }
+
+  .tcg-arena .tcg-log {
+    position: absolute;
+    z-index: 60;
+    top: 34px;
+    right: 6px;
+    width: min(300px, calc(100% - 12px));
+    max-height: 30px;
+    margin: 0;
+    overflow: hidden;
+  }
+
+  .tcg-arena .tcg-log[open] {
+    max-height: min(46dvh, 300px);
+    overflow-y: auto;
+  }
+
+  .tcg-arena .targeting-hud {
+    left: max(6px, env(safe-area-inset-left));
+    right: max(6px, env(safe-area-inset-right));
+    bottom: calc(54px + env(safe-area-inset-bottom));
+    width: auto;
+    max-width: none;
+  }
+
+  .tcg-arena .reaction-stack {
+    max-width: calc(100vw - 16px);
+    max-height: min(58dvh, 430px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
+/* Portrait uses a readable drawer and slightly taller tactical cards. The hand
+   is intentionally collapsed by default so both battlefields remain visible. */
+@media (max-width: 600px) and (orientation: portrait) {
+  .tcg-arena {
+    --rf-v43-board-card-w: clamp(60px, 17.5vw, 72px);
+    --rf-v43-board-card-h: clamp(85px, 24.8vw, 102px);
+    --rf-v43-hand-card-w: clamp(88px, 25vw, 102px);
+    --rf-v43-hand-card-h: clamp(124px, 35.4vw, 144px);
+  }
+
+  .tcg-arena .tcg-match-header {
+    min-height: 30px;
+    max-height: 30px;
+    flex-basis: 30px;
+  }
+
+  .tcg-arena .match-command-rail {
+    min-height: 32px;
+    max-height: 32px;
+    flex-basis: 32px;
+  }
+
+  .tcg-arena .encounter-banner {
+    min-height: 28px;
+    max-height: 28px;
+    flex-basis: 28px;
+  }
+
+  .tcg-arena .tcg-playerbar {
+    min-height: 38px;
+    max-height: 38px;
+    flex-basis: 38px;
+  }
+
+  .tcg-arena .tcg-row[data-bench-side="ai"] + .relative.flex-1 {
+    min-height: 48px !important;
+    flex-basis: 62px !important;
+  }
+
+  .tcg-arena .player-hand-shell.expanded {
+    height: min(42dvh, 350px);
+    max-height: min(42dvh, 350px);
+  }
+}
+
+/* Short landscape is closer to a handheld console than a tablet. Secondary
+   chrome disappears, cards become denser, and the touch drawer remains the
+   only expandable vertical surface. */
+@media (max-width: 900px) and (orientation: landscape) and (max-height: 700px) {
+  .tcg-arena {
+    --rf-v43-board-card-w: clamp(48px, 9.2dvh, 60px);
+    --rf-v43-board-card-h: clamp(68px, 13dvh, 84px);
+    --rf-v43-hand-card-w: clamp(70px, 14.5dvh, 84px);
+    --rf-v43-hand-card-h: clamp(99px, 20.5dvh, 119px);
+  }
+
+  .tcg-arena .tcg-match-header {
+    min-height: 24px;
+    max-height: 24px;
+    flex-basis: 24px;
+    padding-block: 1px;
+  }
+
+  .tcg-arena .match-command-rail {
+    min-height: 24px;
+    max-height: 24px;
+    flex-basis: 24px;
+    margin-block: 0;
+  }
+
+  .tcg-arena .encounter-banner,
+  .tcg-arena .tcg-log {
+    display: none !important;
+  }
+
+  .tcg-arena .tcg-playerbar {
+    min-height: 32px;
+    max-height: 32px;
+    flex-basis: 32px;
+    padding-block: 1px;
+  }
+
+  .tcg-arena .tcg-avatar {
+    width: 25px;
+    height: 25px;
+  }
+
+  .tcg-arena .tcg-nexus-gem {
+    width: 24px;
+    height: 24px;
+    flex-basis: 24px;
+  }
+
+  .tcg-arena .tcg-row {
+    height: calc(var(--rf-v43-board-card-h) + 4px);
+    flex-basis: calc(var(--rf-v43-board-card-h) + 4px);
+    padding-block: 2px;
+  }
+
+  .tcg-arena .tcg-row[data-bench-side="ai"] + .relative.flex-1 {
+    min-height: 34px !important;
+    flex: 1 1 42px !important;
+    padding-block: 1px !important;
+  }
+
+  .tcg-arena .player-hand-shell {
+    min-height: 38px !important;
+    height: 38px;
+    flex-basis: 38px !important;
+  }
+
+  .tcg-arena .mobile-hand-toggle {
+    min-height: 38px;
+    height: 38px;
+    padding-block: 3px;
+  }
+
+  .tcg-arena .player-hand-shell.expanded {
+    position: fixed !important;
+    top: auto !important;
+    left: max(6px, env(safe-area-inset-left)) !important;
+    right: max(6px, env(safe-area-inset-right)) !important;
+    bottom: calc(44px + env(safe-area-inset-bottom)) !important;
+    width: auto !important;
+    height: min(46dvh, 200px) !important;
+    max-height: min(46dvh, 200px) !important;
+  }
+
+  .tcg-arena .player-hand-shell.expanded .tcg-hand {
+    height: calc(100% - 38px) !important;
+  }
+
+  .tcg-arena .tcg-actions {
+    min-height: 44px;
+    max-height: 44px;
+    flex-basis: 44px;
+    padding-block: 1px !important;
+  }
+
+  .tcg-arena .tcg-actions .btn-primary,
+  .tcg-arena .tcg-actions .btn-attack,
+  .tcg-arena .tcg-actions .btn-ghost {
+    min-height: 38px;
+    padding-block: 4px;
+  }
+
+  .tcg-arena .attack-forecast {
+    min-height: 34px;
+  }
+}
+
+@media (hover: none) and (pointer: coarse) and (max-width: 900px) {
+  .tcg-arena .tcg-row .card-shell,
+  .tcg-arena .tcg-hand .card-shell,
+  .tcg-arena .mobile-hand-toggle,
+  .tcg-arena .tcg-actions button {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .tcg-arena .tcg-hand-card:hover {
+    transform: none !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tcg-arena .player-hand-shell,
+  .tcg-arena .tcg-hand-card,
+  .tcg-arena .mobile-hand-toggle {
+    scroll-behavior: auto !important;
+    transition: none !important;
+  }
+}
+
+/* Battlefield 2.0 viewport safety overrides, extracted from globals.css. */
+/* Hotfix: reserve a visible lane for the player's summoned cards.
+   Never let the hand drawer or center panel paint over the player bench. */
+@media (orientation: landscape) and (pointer: coarse) and (max-height: 700px) and (max-width: 1100px) {
+  .tcg-arena .tcg-row[data-bench-side="player"] {
+    position: relative;
+    z-index: 5;
+    display: flex !important;
+    visibility: visible !important;
+    min-height: calc(var(--rf-v43-board-card-h, 84px) + 8px) !important;
+    height: calc(var(--rf-v43-board-card-h, 84px) + 8px) !important;
+    flex: 0 0 calc(var(--rf-v43-board-card-h, 84px) + 8px) !important;
+    overflow-x: auto;
+    overflow-y: hidden;
+    isolation: isolate;
+    -webkit-overflow-scrolling: touch;
+  }
+  .tcg-arena .tcg-row[data-bench-side="player"] .card-shell {
+    position: relative;
+    z-index: 1;
+  }
+  .tcg-arena .player-hand-shell:not(.expanded) {
+    position: relative !important;
+    z-index: 2 !important;
+    min-height: 38px !important;
+    height: 38px !important;
+    flex: 0 0 38px !important;
+    overflow: hidden !important;
+  }
+  .tcg-arena .player-hand-shell:not(.expanded) .tcg-hand {
+    display: none !important;
+  }
+  .tcg-arena .player-hand-shell.expanded {
+    z-index: 64;
+  }
+  .tcg-arena .tcg-row[data-bench-side="ai"] + .relative.flex-1 {
+    min-height: 24px !important;
+    flex: 1 1 24px !important;
+  }
+}
+
+/* Emergency desktop 1v1 visibility fix.
+   The player's deployment row must never flex-shrink behind the hand or
+   the center combat panel. Scope to desktop so touch layouts are unchanged. */
+@media (min-width: 901px) {
+  .tcg-arena .tcg-row[data-bench-side="player"] {
+    position: relative;
+    z-index: 3;
+    flex-shrink: 0 !important;
+    min-height: max(104px, calc(var(--rf-v4-board-card-h, 104px) + 8px)) !important;
+    overflow-x: auto;
+    overflow-y: hidden;
+    isolation: isolate;
+  }
+  .tcg-arena .tcg-row[data-bench-side="player"] [data-hybrid-stacks],
+  .tcg-arena .tcg-row[data-bench-side="player"] .card-shell {
+    visibility: visible;
+  }
+  .tcg-arena .tcg-row[data-bench-side="ai"] + .relative.flex-1 {
+    min-height: 24px !important;
+    flex-shrink: 1 !important;
+  }
+}
+@media (min-width: 901px) and (max-height: 900px) {
+  .tcg-arena .tcg-row[data-bench-side="player"] {
+    height: calc(var(--rf-v4-board-card-h) + 8px) !important;
+    flex: 0 0 calc(var(--rf-v4-board-card-h) + 8px) !important;
+  }
+  .tcg-arena .player-hand-shell {
+    flex-shrink: 1 !important;
+    min-height: 60px !important;
+  }
+}
+
+/* Desktop height-aware fallback: on short windows, do not clip the lower
+   battlefield. Scroll the arena vertically rather than hiding summoned units.
+   This intentionally does not affect normal-height desktop or mobile. */
+@media (min-width: 901px) and (max-height: 760px) and (pointer: fine) {
+  .tcg-arena {
+    height: 100dvh;
+    max-height: 100dvh;
+    overflow-x: hidden;
+    overflow-y: auto !important;
+    overscroll-behavior-y: contain;
+  }
+  .tcg-arena > .mx-auto {
+    height: auto !important;
+    min-height: 100dvh !important;
+    max-height: none !important;
+    overflow: visible !important;
+  }
+  .tcg-arena .tcg-row[data-bench-side="player"] {
+    min-height: calc(var(--rf-v4-board-card-h, 102px) + 12px) !important;
+    flex-shrink: 0 !important;
+  }
+  .tcg-arena .player-hand-shell {
+    flex-shrink: 0 !important;
+    min-height: calc(var(--rf-v4-hand-card-h, 124px) + 6px) !important;
+  }
+}
+
+/* Desktop safety fallback: never clip the hand or primary turn controls when
+   browser chrome, zoom or an extra mode panel consumes the height budget.
+   The internal battlefield stays compact, but the page can scroll to actions. */
+@media (min-width: 901px) and (max-height: 900px) {
+  .tcg-arena {
+    height: auto;
+    min-height: 100dvh;
+    max-height: none;
+    max-width: 100%;
+    overflow-x: clip;
+    overflow-y: visible;
+  }
+
+  .tcg-arena > .mx-auto {
+    height: auto;
+    min-height: 100dvh !important;
+    max-height: none;
+    max-width: 100%;
+    overflow-x: clip;
+    overflow-y: visible;
+  }
+
+  .tcg-arena .tcg-actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 65;
+    background: rgba(4, 10, 20, .97);
+    border-top: 1px solid rgba(103, 232, 249, .22);
+  }
+}
+
+/* Battlefield 2.0 — desktop command rail visual hierarchy.
+   Presentation only: no interaction, turn state, or 1v1 engine changes. */
+@media (min-width: 901px) and (pointer: fine) {
+  .tcg-arena .tcg-actions {
+    isolation: isolate;
+    border-radius: 12px;
+    border: 1px solid rgba(173, 205, 224, .22);
+    background: linear-gradient(180deg, rgba(20, 35, 51, .96), rgba(5, 12, 23, .98));
+    box-shadow: 0 10px 26px rgba(0, 0, 0, .38), inset 0 1px 0 rgba(255, 255, 255, .07);
+  }
+
+  .tcg-arena .tcg-actions button {
+    position: relative;
+    transition: border-color .16s ease, box-shadow .16s ease, filter .16s ease;
+  }
+
+  .tcg-arena .tcg-actions button:not(:disabled):hover {
+    filter: brightness(1.13);
+    box-shadow: 0 0 0 1px rgba(173, 205, 224, .3), 0 4px 16px rgba(0, 0, 0, .3);
+  }
+
+  .tcg-arena .tcg-actions button:focus-visible {
+    outline: 2px solid #8be9ff;
+    outline-offset: 2px;
+  }
+
+  .tcg-arena .tcg-actions button:disabled {
+    filter: saturate(.65);
+    cursor: not-allowed;
+  }
+}
+
+@media (min-width: 901px) and (max-height: 900px) {
+  .tcg-arena .tcg-actions {
+    border-radius: 8px 8px 0 0;
+    margin-inline: 6px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tcg-arena .tcg-actions button {
+    transition: none;
+  }
+}
+
+/* Battlefield 2.0 — readable desktop battlefield cards.
+   Only paint/focus states: never change card dimensions, hit areas or stacking. */
+@media (min-width: 901px) and (pointer: fine) {
+  .tcg-arena .tcg-row .card-shell {
+    outline-offset: 2px;
+    transition: filter .15s ease, box-shadow .15s ease;
+  }
+
+  .tcg-arena .tcg-row .card-shell:hover,
+  .tcg-arena .tcg-row .card-shell:focus-within {
+    filter: brightness(1.1) contrast(1.035);
+    box-shadow: 0 0 0 1px rgba(216, 194, 142, .42), 0 8px 18px rgba(0, 0, 0, .38);
+  }
+
+  .tcg-arena .tcg-row :is(button, [role="button"]):focus-visible {
+    outline: 2px solid #8be9ff;
+    outline-offset: 2px;
+  }
+
+  .tcg-arena .attack-forecast {
+    border-color: rgba(226, 190, 112, .32);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .045);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tcg-arena .tcg-row .card-shell {
+    transition: none;
+  }
+}
+
+/* Battlefield 2.0 — combat and reaction legibility, without layout/logic changes. */
+@media (min-width: 901px) and (pointer: fine) {
+  .tcg-arena .reaction-stack {
+    border-color: rgba(145, 204, 228, .35);
+    background-image: linear-gradient(145deg, rgba(18, 38, 57, .22), rgba(5, 11, 24, .12));
+    box-shadow: 0 8px 24px rgba(0, 0, 0, .26), inset 0 1px 0 rgba(255, 255, 255, .06);
+  }
+
+  .tcg-arena .reaction-stack button {
+    transition: filter .15s ease, box-shadow .15s ease;
+  }
+
+  .tcg-arena .reaction-stack button:not(:disabled):hover {
+    filter: brightness(1.12);
+    box-shadow: 0 0 0 1px rgba(139, 233, 255, .35);
+  }
+
+  .tcg-arena .reaction-stack button:focus-visible {
+    outline: 2px solid #8be9ff;
+    outline-offset: 2px;
+  }
+
+  .tcg-arena .attack-forecast strong {
+    color: #f7dfad;
+    text-shadow: 0 1px 8px rgba(0, 0, 0, .45);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tcg-arena .reaction-stack button {
+    transition: none;
+  }
+}

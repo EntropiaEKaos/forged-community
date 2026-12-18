@@ -1,0 +1,65 @@
+RuneForge 2.97.0 — CERTIFIED RELEASE VALIDATION
+
+SOURCE CERTIFICATION
+- Source SHA: 18dc5bec2c496e481b5d618c6ea7921d529a3052
+- Ranked Release Certification #7 / run 34717861792: PASS
+- CI #951 / run 34717861804: PASS
+- Alpha Release Candidate #7 / run 34717861782: PASS
+- Alpha Starter Balance Evidence #174: PASS
+- Flagship visual certificates: PASS
+
+POSTGRESQL / BUILD / BEHAVIOR
+- Clean registry install: PASS
+- Runtime + dependency lock gate: PASS
+- Ranked release gate: PASS
+- Typecheck: PASS
+- ESLint with zero warnings: PASS
+- Fresh PostgreSQL bootstrap: PASS
+- Database upgrades: PASS
+- Marketplace PostgreSQL integrity/concurrency: PASS
+- Mercado Pago PostgreSQL exactly-once/state certification: PASS
+- Studio lifecycle/modal/rollback certification: PASS
+- Super Admin security certification: PASS
+- Behavioral suite: PASS
+- Game-engine coverage gate: PASS
+- Production PostgreSQL behavior/integrity/concurrency probes: PASS
+- Next production build: PASS
+- Full HTTP/browser Alpha/Marketplace/Studio/recovery/Casual/PvP E2E: PASS
+- Alpha Release Candidate production verification + public-scope launch test: PASS
+
+RANKED 2.97 BALANCE
+- Pool: season-zero-r2
+- Rules: 2026.08.97
+- Certified decks: 4
+- Pairwise matchups: 6
+- Games per matchup: 800
+- Seed strata: 8
+- Total games: 4800
+- Health score: 100
+- First-player WR: 50.5%
+- Healthy/watch/critical: 6 / 0 / 0
+- Stable/unstable: 6 / 0
+- Max seed deviation: 7.5 pp (threshold 15)
+- Certified balance gate: PASS
+
+RANKED TWO-PLAYER BROWSER CERTIFICATION
+- Two-key release gate: PASS
+- Certified precon admission: PASS
+- Two-player Ranked matchmaking: PASS
+- Session recovery + active-room resume: PASS
+- Season snapshot provenance: PASS
+- Forfeit settlement: PASS
+- Atomic dual-perspective MMR history: PASS
+- Placement decrement: PASS
+- Idempotent finished-room settlement: PASS
+- Rematch cooldown anti-farming: PASS
+- No Ranked AI fallback: PASS
+- Closed-season admission rejection: PASS
+
+PRODUCTION BOUNDARY
+- Repository/runtime candidate: GO for controlled Ranked activation.
+- Runtime remains fail-closed unless BOTH RANKED_RELEASE_CERTIFIED=true and config.rankedEnabled=true.
+- /api/ranked additionally requires an open Ranked season.
+- Public hosting is not claimed by repository CI alone: the deployed HTTPS origin must report exact provenance and pass the production smoke against its real PostgreSQL instance.
+
+See docs/RANKED-R2-RELEASE-CERTIFICATE.md for activation and rollback order.

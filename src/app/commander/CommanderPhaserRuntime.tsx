@@ -1,0 +1,637 @@
+"use client";
+
+import { useEffect, useMemo, useRef } from "react";
+import {
+  projectAuthoritativeCombatDelta,
+  type AuthoritativeCombatProjection,
+} from "@/game/presentation/phaser/BattlefieldAuthoritativeCombatAdapter";
+import type { BattlefieldCombatPresentationFrame } from "@/game/presentation/phaser/BattlefieldCombatPresentation";
+import {
+  playBarrierBreakFx,
+  playCombatLaneFx,
+  playDamageImpactFx,
+  playDepartureFx,
+  playStackDepartureFx,
+  playStackEntryFx,
+} from "@/game/presentation/phaser/BattlefieldCombatFx";
+
+type CombatProjection = {
+  revision:number;
+  prioritySeat:number;
+  activeSeat:number;
+  turn:number;
+  round:number;
+  phase:string;
+  status:string;
+  winnerSeat:number|null;
+  eliminatedSeats:number[];
+  reactionWindowOpen:boolean;
+  attackers:Array<{unitId:string;controllerSeat:number;defendingSeat:number}>;
+  blockers:Array<{unitId:string;controllerSeat:number;attackerId:string}>;
+};
+
+export type CommanderPhaserHandCard = {instanceId:string;defId:string;name:string;artUrl:string|null};
+
+export type CommanderPhaserPermanentSnapshot = {
+  revision:number;
+  seats:Array<{
+    seat:number;
+    nexusHealth:number;
+    eliminated:boolean;
+    general:{defId:string;zone:string;castCount:number;name:string;artUrl:string|null};
+    battlefield:Array<{
+      id:string;defId:string;kind:string;controllerSeat:string;name:string;artUrl:string|null;
+      power:number|null;health:number|null;maxHealth:number|null;
+      durability:number|null;maxDurability:number|null;
+      barrier:boolean;frostbitten:boolean;stunned:boolean;attackedThisTurn:boolean;
+      loyalty:number|null;equipmentCount:number;
+    }>;
+  }>;
+};
+
+export type CommanderPhaserTargetingFx = {
+  selectedKind:"attacker"|"blocker"|null;
+  selectedId:string|null;
+  targetSeats:number[];
+  targetAttackerSeats:number[];
+};
+
+export type CommanderPhaserStackItem = {
+  id:string;
+  controllerSeat:number;
+  defId:string|null;
+  speed:string|null;
+  actionKind:string|null;
+  sourceId?:string|null;
+  uncounterable:boolean;
+};
+
+type CommanderPhaserStackFx = {
+  revision:number;
+  entered:CommanderPhaserStackItem[];
+  departed:CommanderPhaserStackItem[];
+  viewerHandDepartures:Record<string,CommanderPhaserHandCard>;
+  battlefieldArrivals:Record<string,{id:string;seat:number;defId:string}>;
+};
+
+export type CommanderPhaserResolutionFx = {
+  revision:number;
+  attackerIds:string[];
+  blockerPairs:Array<{attackerId:string;blockerId:string}>;
+  nexusDamage:Record<number,number>;
+  objectDamage:Record<string,number>;
+  objectSeats:Record<string,number>;
+  barrierBroken:string[];
+  departures:Array<{id:string;defId:string;seat:number;destination:"graveyard"|"general_zone"}>;
+};
+
+type PhaserGameHandle = {
+  destroy:(removeCanvas?:boolean)=>void;
+  events:{emit:(event:string,...args:unknown[])=>unknown};
+  canvas?:HTMLCanvasElement;
+};
+
+const FRAME_EVENT="runeforged:commander:combat-frame";
+const RESOLUTION_EVENT="runeforged:commander:resolution-fx";
+const STACK_EVENT="runeforged:commander:stack-fx";
+const PRIORITY_EVENT="runeforged:commander:priority-fx";
+const TURN_EVENT="runeforged:commander:turn-fx";
+const OUTCOME_EVENT="runeforged:commander:outcome-fx";
+const TARGETING_EVENT="runeforged:commander:targeting-fx";
+const PERMANENTS_EVENT="runeforged:commander:permanents";
+const HAND_EVENT="runeforged:commander:hand";
+
+function seatPoint(seat:number,viewerSeat:number){
+  const points=[
+    {x:490,y:760},
+    {x:160,y:450},
+    {x:490,y:140},
+    {x:820,y:450},
+  ];
+  const relative=(seat-viewerSeat+4)%4;
+  return points[relative]||points[0];
+}
+
+function collisionPoint(from:{x:number;y:number},to:{x:number;y:number}){
+  return {
+    x:from.x+(to.x-from.x)*.66,
+    y:from.y+(to.y-from.y)*.66,
+  };
+}
+
+function seatFxPoint(seat:number,viewerSeat:number,slot:number){
+  const base=seatPoint(seat,viewerSeat);
+  const offsets=[
+    {x:0,y:-34},
+    {x:30,y:0},
+    {x:-30,y:0},
+    {x:0,y:34},
+  ];
+  const offset=offsets[slot%offsets.length];
+  return {x:base.x+offset.x,y:base.y+offset.y};
+}
+
+export default function CommanderPhaserRuntime({
+  combat,
+  resolutionFx,
+  stack,
+  targetingFx,
+  permanents,
+  hand,
+  viewerSeat,
+}:{
+  combat:CombatProjection;
+  resolutionFx:CommanderPhaserResolutionFx|null;
+  stack:CommanderPhaserStackItem[];
+  targetingFx:CommanderPhaserTargetingFx;
+  permanents:CommanderPhaserPermanentSnapshot;
+  hand:CommanderPhaserHandCard[];
+  viewerSeat:number;
+}){
+  const hostRef=useRef<HTMLDivElement|null>(null);
+  const gameRef=useRef<PhaserGameHandle|null>(null);
+  const previousProjectionRef=useRef<AuthoritativeCombatProjection|null>(null);
+  const queuedFramesRef=useRef<BattlefieldCombatPresentationFrame[]>([]);
+  const queuedResolutionFxRef=useRef<CommanderPhaserResolutionFx[]>([]);
+  const queuedStackFxRef=useRef<CommanderPhaserStackFx[]>([]);
+  const lastResolutionRevisionRef=useRef<number|null>(null);
+  const previousTurnRef=useRef<{activeSeat:number;turn:number;round:number;phase:string}|null>(null);
+  const previousOutcomeRef=useRef<{status:string;winnerSeat:number|null;eliminatedSeats:number[]}|null>(null);
+  const lastStackRevisionRef=useRef<number|null>(null);
+  const previousStackRef=useRef<CommanderPhaserStackItem[]>([]);
+  const previousHandRef=useRef<CommanderPhaserHandCard[]>(hand);
+  const previousPermanentsRef=useRef<CommanderPhaserPermanentSnapshot>(permanents);
+  const stackInitializedRef=useRef(false);
+  const lastPriorityRevisionRef=useRef<number|null>(null);
+  const queuedPriorityFxRef=useRef<Array<{prioritySeat:number;reactionWindowOpen:boolean}>>([]);
+  const queuedTargetingFxRef=useRef<CommanderPhaserTargetingFx[]>([]);
+  const queuedPermanentsRef=useRef<CommanderPhaserPermanentSnapshot[]>([]);
+  const queuedHandRef=useRef<CommanderPhaserHandCard[][]>([]);
+
+  const projection=useMemo<AuthoritativeCombatProjection>(()=>({
+    revision:combat.revision,
+    attackers:combat.attackers.map(entry=>({
+      unitId:entry.unitId,
+      controllerSeat:entry.controllerSeat,
+      defendingSeat:entry.defendingSeat,
+    })),
+    blockers:combat.blockers.map(entry=>({
+      unitId:entry.unitId,
+      controllerSeat:entry.controllerSeat,
+      attackerId:entry.attackerId,
+    })),
+    resolution:resolutionFx?.revision===combat.revision?{revision:resolutionFx.revision}:null,
+  }),[combat,resolutionFx]);
+
+  useEffect(()=>{
+    let disposed=false;
+    lastResolutionRevisionRef.current=null;
+    lastStackRevisionRef.current=null;
+    stackInitializedRef.current=false;
+    lastPriorityRevisionRef.current=null;
+    const host=hostRef.current;
+    if(!host)return;
+
+    void import("phaser").then((Phaser)=>{
+      if(disposed||!host)return;
+
+      class CommanderPresentationScene extends Phaser.Scene {
+        private headline?:InstanceType<typeof Phaser.GameObjects.Text>;
+        private detail?:InstanceType<typeof Phaser.GameObjects.Text>;
+
+        create(){
+          this.headline=this.add.text(490,410,"",{
+            fontFamily:"system-ui, sans-serif",
+            fontSize:"24px",
+            fontStyle:"bold",
+            color:"#e2e8f0",
+            stroke:"#020617",
+            strokeThickness:6,
+          }).setOrigin(.5).setAlpha(0);
+
+          this.detail=this.add.text(490,445,"",{
+            fontFamily:"system-ui, sans-serif",
+            fontSize:"13px",
+            color:"#94a3b8",
+            stroke:"#020617",
+            strokeThickness:4,
+          }).setOrigin(.5).setAlpha(0);
+
+          this.game.events.on(FRAME_EVENT,(frame:BattlefieldCombatPresentationFrame)=>this.renderFrame(frame));
+          this.game.events.on(RESOLUTION_EVENT,(fx:CommanderPhaserResolutionFx)=>this.renderResolutionFx(fx));
+          this.game.events.on(STACK_EVENT,(fx:CommanderPhaserStackFx)=>this.renderStackFx(fx));
+          this.game.events.on(TURN_EVENT,(state:{activeSeat:number;turn:number;round:number;phase:string})=>this.renderTurnFx(state));
+          this.game.events.on(OUTCOME_EVENT,(state:{status:string;winnerSeat:number|null;eliminatedSeats:number[];newlyEliminated:number[]})=>this.renderOutcomeFx(state));
+          this.game.events.on(PRIORITY_EVENT,(state:{prioritySeat:number;reactionWindowOpen:boolean})=>this.renderPriorityFx(state));
+          this.game.events.on(TARGETING_EVENT,(state:CommanderPhaserTargetingFx)=>this.renderTargetingFx(state));
+          this.game.events.on(PERMANENTS_EVENT,(state:CommanderPhaserPermanentSnapshot)=>this.renderPermanents(state));
+          this.game.events.on(HAND_EVENT,(cards:CommanderPhaserHandCard[])=>this.renderHand(cards));
+          for(const state of queuedPriorityFxRef.current.splice(0))this.renderPriorityFx(state);
+          for(const state of queuedTargetingFxRef.current.splice(0))this.renderTargetingFx(state);
+          for(const state of queuedPermanentsRef.current.splice(0))this.renderPermanents(state);
+          for(const cards of queuedHandRef.current.splice(0))this.renderHand(cards);
+          for(const frame of queuedFramesRef.current.splice(0))this.renderFrame(frame);
+          for(const fx of queuedResolutionFxRef.current.splice(0))this.renderResolutionFx(fx);
+          for(const fx of queuedStackFxRef.current.splice(0))this.renderStackFx(fx);
+        }
+
+        private renderPriorityFx(state:{prioritySeat:number;reactionWindowOpen:boolean}){
+          const point=seatPoint(state.prioritySeat,viewerSeat);
+          const color=state.reactionWindowOpen?0xa78bfa:0x67e8f9;
+          const ring=this.add.circle(point.x,point.y,34,color,.08).setStrokeStyle(state.reactionWindowOpen?5:3,color,.95).setDepth(60);
+          const halo=this.add.circle(point.x,point.y,48,color,.035).setStrokeStyle(2,color,.45).setDepth(59);
+          this.tweens.add({targets:ring,scale:state.reactionWindowOpen?1.8:1.5,alpha:0,duration:700,ease:"Sine.easeOut",onComplete:()=>ring.destroy()});
+          this.tweens.add({targets:halo,scale:state.reactionWindowOpen?2.15:1.8,alpha:0,duration:950,ease:"Sine.easeOut",onComplete:()=>halo.destroy()});
+          if(state.reactionWindowOpen){
+            const center={x:490,y:450};
+            const arc=this.add.line(0,0,point.x,point.y,center.x,center.y,color,.45).setOrigin(0,0).setLineWidth(2).setDepth(58).setAlpha(0);
+            this.tweens.add({targets:arc,alpha:1,duration:120,yoyo:true,hold:360,onComplete:()=>arc.destroy()});
+          }
+        }
+
+        private renderHand(cards:CommanderPhaserHandCard[]){
+          this.children.getAll().filter(child=>child.name.startsWith("hand:")).forEach(child=>child.destroy());
+          const visible=cards.slice(-10);
+          const startX=490-((visible.length-1)*34)/2;
+          visible.forEach((card,index)=>{
+            const x=startX+index*34;
+            const y=835-Math.abs(index-(visible.length-1)/2)*2;
+            const frame=this.add.rectangle(x,y,32,44,0x0f172a,.92).setStrokeStyle(1,0x94a3b8,.55).setDepth(72).setName(`hand:card:${card.instanceId}`);
+            if(card.artUrl){
+              const textureKey=`card-art:${card.defId}`;
+              if(!this.textures.exists(textureKey)){
+                this.load.image(textureKey,card.artUrl);
+                this.load.once(`filecomplete-image-${textureKey}`,()=>{
+                  if(frame.active)this.add.image(x,y-2,textureKey).setDisplaySize(28,34).setDepth(72.1).setName(`hand:art:${card.instanceId}`);
+                });
+                this.load.start();
+              }else this.add.image(x,y-2,textureKey).setDisplaySize(28,34).setDepth(72.1).setName(`hand:art:${card.instanceId}`);
+            }
+            this.add.text(x,y+17,card.name.length>10?card.name.slice(0,9)+"…":card.name,{fontFamily:"system-ui, sans-serif",fontSize:"5px",fontStyle:"bold",color:"#f8fafc",stroke:"#020617",strokeThickness:2}).setOrigin(.5).setDepth(73).setName(`hand:name:${card.instanceId}`);
+          });
+        }
+
+        private renderPermanents(state:CommanderPhaserPermanentSnapshot){
+          this.children.getAll().filter(child=>child.name.startsWith("permanent:")).forEach(child=>child.destroy());
+          for(const seat of state.seats){
+            const base=seatPoint(seat.seat,viewerSeat);
+            const nexus=this.add.circle(base.x,base.y,26,seat.eliminated?0x334155:0x0e7490,.18).setStrokeStyle(2,seat.eliminated?0x64748b:0x67e8f9,.7).setDepth(20).setName(`permanent:nexus:${seat.seat}`);
+            this.add.text(base.x,base.y,`N ${seat.nexusHealth}`,{fontFamily:"system-ui, sans-serif",fontSize:"11px",fontStyle:"bold",color:"#cffafe"}).setOrigin(.5).setDepth(21).setName(`permanent:nexus-label:${seat.seat}`);
+            const generalColor=seat.general.zone==="battlefield"?0xf59e0b:0x7c3aed;
+            this.add.circle(base.x+42,base.y,12,generalColor,.16).setStrokeStyle(2,generalColor,.8).setDepth(20).setName(`permanent:general:${seat.seat}`);
+            this.add.text(base.x+42,base.y+21,seat.general.name,{fontFamily:"system-ui, sans-serif",fontSize:"7px",color:"#fde68a",stroke:"#020617",strokeThickness:2}).setOrigin(.5).setDepth(21).setName(`permanent:general-name:${seat.seat}`);
+            seat.battlefield.slice(0,12).forEach((object,index)=>{
+              const angle=(Math.PI*2*index)/Math.max(1,Math.min(12,seat.battlefield.length));
+              const radius=74+(index%2)*24;
+              const x=base.x+Math.cos(angle)*radius;
+              const y=base.y+Math.sin(angle)*radius;
+              const damaged=object.health!=null&&object.maxHealth!=null&&object.health<object.maxHealth;
+              const durabilityDamaged=object.durability!=null&&object.maxDurability!=null&&object.durability<object.maxDurability;
+              const color=object.stunned?0x64748b:object.barrier?0x38bdf8:damaged||durabilityDamaged?0xfb7185:0x22c55e;
+              const frame=this.add.rectangle(x,y,42,58,color,.14).setStrokeStyle(2,color,.75).setDepth(18).setName(`permanent:object:${object.id}`);
+              if(object.barrier)this.add.circle(x,y,30,0x38bdf8,.025).setStrokeStyle(2,0x67e8f9,.7).setDepth(18.8).setName(`permanent:barrier:${object.id}`);
+              if(object.frostbitten)this.add.text(x-16,y-19,"❄",{fontFamily:"system-ui, sans-serif",fontSize:"10px",color:"#bae6fd"}).setDepth(19).setName(`permanent:frostbite:${object.id}`);
+              if(object.stunned)this.add.text(x-16,y+17,"STUN",{fontFamily:"system-ui, sans-serif",fontSize:"6px",fontStyle:"bold",color:"#cbd5e1",stroke:"#020617",strokeThickness:2}).setDepth(19).setName(`permanent:stunned:${object.id}`);
+              if(object.attackedThisTurn)this.add.text(x+11,y+17,"⚔",{fontFamily:"system-ui, sans-serif",fontSize:"9px",color:"#fda4af"}).setDepth(19).setName(`permanent:attacked:${object.id}`);
+              if(object.loyalty!=null)this.add.text(x-16,y+17,`L${object.loyalty}`,{fontFamily:"system-ui, sans-serif",fontSize:"7px",fontStyle:"bold",color:"#e9d5ff",stroke:"#020617",strokeThickness:2}).setDepth(19).setName(`permanent:loyalty:${object.id}`);
+              if(object.artUrl){
+                const textureKey=`card-art:${object.defId}`;
+                if(!this.textures.exists(textureKey)){
+                  this.load.image(textureKey,object.artUrl);
+                  this.load.once(`filecomplete-image-${textureKey}`,()=>{
+                    if(!frame.active)return;
+                    const art=this.add.image(x,y-3,textureKey).setDisplaySize(36,42).setDepth(18.2).setName(`permanent:art:${object.id}`);
+                    frame.setDepth(18.3);
+                    art.setCrop(0,0,art.width,Math.max(1,art.height));
+                  });
+                  this.load.start();
+                }else{
+                  this.add.image(x,y-3,textureKey).setDisplaySize(36,42).setDepth(18.2).setName(`permanent:art:${object.id}`);
+                  frame.setDepth(18.3);
+                }
+              }
+              this.add.text(x,y-25,object.name.length>14?object.name.slice(0,13)+"…":object.name,{fontFamily:"system-ui, sans-serif",fontSize:"7px",fontStyle:"bold",color:"#f8fafc",stroke:"#020617",strokeThickness:2}).setOrigin(.5).setDepth(19).setName(`permanent:name:${object.id}`);
+              const stat=object.power!=null&&object.health!=null?`${object.power}/${object.health}`:object.durability!=null?`D${object.durability}`:"";
+              if(stat)this.add.text(x,y+15,stat,{fontFamily:"system-ui, sans-serif",fontSize:"9px",fontStyle:"bold",color:"#f8fafc",stroke:"#020617",strokeThickness:3}).setOrigin(.5).setDepth(19).setName(`permanent:stat:${object.id}`);
+              if(object.equipmentCount>0)this.add.text(x+14,y-19,`⚙${object.equipmentCount}`,{fontFamily:"system-ui, sans-serif",fontSize:"8px",color:"#fde68a"}).setOrigin(.5).setDepth(19).setName(`permanent:equipment:${object.id}`);
+            });
+          }
+        }
+
+        private renderTargetingFx(state:CommanderPhaserTargetingFx){
+          if(!state.selectedKind||!state.selectedId)return;
+          const color=state.selectedKind==="attacker"?0x22d3ee:0xa78bfa;
+          for(const seat of state.targetSeats){
+            const point=seatPoint(seat,viewerSeat);
+            const ring=this.add.circle(point.x,point.y,58,color,.025).setStrokeStyle(3,color,.8).setDepth(58);
+            this.tweens.add({targets:ring,scale:1.18,alpha:0,duration:900,ease:"Sine.Out",onComplete:()=>ring.destroy()});
+          }
+          for(const seat of state.targetAttackerSeats){
+            const point=seatPoint(seat,viewerSeat);
+            const ring=this.add.circle(point.x,point.y,42,color,.035).setStrokeStyle(2,color,.72).setDepth(58);
+            this.tweens.add({targets:ring,scale:1.22,alpha:0,duration:800,ease:"Sine.Out",onComplete:()=>ring.destroy()});
+          }
+        }
+
+
+        private renderStackFx(fx:CommanderPhaserStackFx){
+          const center={x:490,y:450};
+          fx.entered.forEach((item,index)=>{
+            const handCard=fx.viewerHandDepartures[item.id];
+            const source=handCard?{x:490,y:830}:seatPoint(item.controllerSeat,viewerSeat);
+            const target={x:center.x+(index%2===0?-12:12),y:center.y+(index%3-1)*10};
+            playStackEntryFx(this,source,target,item.speed,item.uncounterable);
+            if(handCard){
+              const textureKey=`card-art:${handCard.defId}`;
+              if(this.textures.exists(textureKey)){
+                const card=this.add.image(source.x,source.y,textureKey).setDisplaySize(36,50).setDepth(86).setName(`stack:hand-departure:${handCard.instanceId}`);
+                this.tweens.add({targets:card,x:target.x,y:target.y,scaleX:1.3,scaleY:1.3,alpha:0,duration:520,ease:"Cubic.Out",onComplete:()=>card.destroy()});
+              }
+            }
+          });
+          fx.departed.forEach((item,index)=>{
+            const start={x:center.x+(index%2===0?-10:10),y:center.y+(index%3-1)*8};
+            const arrival=fx.battlefieldArrivals[item.id];
+            playStackDepartureFx(this,start);
+            if(arrival){
+              const target=seatFxPoint(arrival.seat,viewerSeat,index);
+              const marker=this.add.circle(start.x,start.y,8,0x67e8f9,.82).setDepth(84).setName(`stack:arrival:${arrival.id}`);
+              this.tweens.add({targets:marker,x:target.x,y:target.y,scale:1.8,alpha:0,duration:560,ease:"Cubic.Out",onComplete:()=>marker.destroy()});
+            }
+          });
+        }
+
+        private renderOutcomeFx(state:{status:string;winnerSeat:number|null;eliminatedSeats:number[];newlyEliminated:number[]}){
+          for(const seat of state.newlyEliminated){
+            const point=seatPoint(seat,viewerSeat);
+            const ring=this.add.circle(point.x,point.y,46,0xef4444,.08).setStrokeStyle(5,0xef4444,.95).setDepth(92).setName(`outcome:eliminated:${seat}`);
+            this.tweens.add({targets:ring,scale:2.4,alpha:0,duration:1000,ease:"Sine.easeOut",onComplete:()=>ring.destroy()});
+          }
+          if(state.winnerSeat!==null){
+            const point=seatPoint(state.winnerSeat,viewerSeat);
+            const crown=this.add.text(point.x,point.y-72,"VITÓRIA",{fontFamily:"system-ui, sans-serif",fontSize:"22px",fontStyle:"bold",color:"#fde68a",stroke:"#020617",strokeThickness:6}).setOrigin(.5).setDepth(95).setName(`outcome:winner:${state.winnerSeat}`);
+            this.tweens.add({targets:crown,scale:1.12,duration:550,yoyo:true,repeat:2,ease:"Sine.easeInOut"});
+          }
+        }
+
+        private renderTurnFx(state:{activeSeat:number;turn:number;round:number;phase:string}){
+          const point=seatPoint(state.activeSeat,viewerSeat);
+          const ring=this.add.circle(point.x,point.y,34,0xfbbf24,.08).setStrokeStyle(4,0xfbbf24,.9).setDepth(88).setName(`turn:active:${state.activeSeat}`);
+          const label=this.add.text(490,410,`TURNO ${state.turn} · RODADA ${state.round} · ${state.phase.toUpperCase()}`,{fontFamily:"system-ui, sans-serif",fontSize:"18px",fontStyle:"bold",color:"#fde68a"}).setOrigin(.5).setDepth(89).setName("turn:transition");
+          this.tweens.add({targets:ring,scale:2.3,alpha:0,duration:850,ease:"Sine.easeOut",onComplete:()=>ring.destroy()});
+          this.tweens.add({targets:label,y:390,alpha:0,duration:900,delay:450,ease:"Sine.easeIn",onComplete:()=>label.destroy()});
+        }
+
+        private renderResolutionFx(fx:CommanderPhaserResolutionFx){
+          const blockedAttackers=new Set(fx.blockerPairs.map(pair=>pair.attackerId));
+          fx.attackerIds.slice().sort().forEach((attackerId,index)=>{
+            const seat=fx.objectSeats[attackerId];
+            if(typeof seat!=="number")return;
+            const impact=seatFxPoint(seat,viewerSeat,index);
+            const ring=this.add.circle(impact.x,impact.y,blockedAttackers.has(attackerId)?18:14,blockedAttackers.has(attackerId)?0x67e8f9:0xfb7185,.12)
+              .setStrokeStyle(3,blockedAttackers.has(attackerId)?0x67e8f9:0xfb7185,.9)
+              .setDepth(86)
+              .setName(`combat:resolution:attacker:${attackerId}`);
+            this.tweens.add({targets:ring,scale:2.1,alpha:0,duration:620,ease:"Sine.easeOut",onComplete:()=>ring.destroy()});
+          });
+
+          Object.entries(fx.nexusDamage)
+            .sort(([a],[b])=>Number(a)-Number(b))
+            .forEach(([seat,damage])=>{
+              playDamageImpactFx(this,seatPoint(Number(seat),viewerSeat),damage,"nexus");
+            });
+
+          Object.entries(fx.objectDamage)
+            .sort(([a],[b])=>a.localeCompare(b))
+            .forEach(([id,damage],index)=>{
+              const seat=fx.objectSeats[id];
+              if(typeof seat!=="number")return;
+              playDamageImpactFx(this,seatFxPoint(seat,viewerSeat,index),damage,"object");
+            });
+
+          fx.barrierBroken
+            .slice()
+            .sort()
+            .forEach((id,index)=>{
+              const seat=fx.objectSeats[id];
+              if(typeof seat!=="number")return;
+              playBarrierBreakFx(this,seatFxPoint(seat,viewerSeat,index));
+            });
+
+          fx.departures
+            .slice()
+            .sort((a,b)=>a.id.localeCompare(b.id))
+            .forEach((departure,index)=>{
+              playDepartureFx(this,seatFxPoint(departure.seat,viewerSeat,index),departure.destination);
+            });
+        }
+
+        private renderFrame(frame:BattlefieldCombatPresentationFrame){
+          const tone=frame.phase==="blockers"?0x67e8f9:frame.phase==="damage"?0xfb7185:frame.phase==="complete"?0xa78bfa:0xfbbf24;
+          const center={x:490,y:450};
+
+          this.headline?.setText(frame.headline).setColor(frame.phase==="blockers"?"#a5f3fc":frame.phase==="damage"?"#fecdd3":frame.phase==="complete"?"#ddd6fe":"#fde68a").setAlpha(1);
+          this.detail?.setText(frame.detail).setAlpha(1);
+          this.tweens.killTweensOf([this.headline,this.detail]);
+          this.tweens.add({targets:[this.headline,this.detail],alpha:0,duration:500,delay:900,ease:"Sine.easeIn"});
+
+          if(frame.phase==="attackers"){
+            frame.attackRoutes.slice(0,8).forEach((route)=>{
+              const start=seatPoint(route.controllerSeat,viewerSeat);
+              const end=seatPoint(route.defendingSeat,viewerSeat);
+              const impact=collisionPoint(start,end);
+              playCombatLaneFx(this,start,impact,"attackers");
+              const orb=this.add.circle(start.x,start.y,7,tone,.95);
+              this.tweens.add({
+                targets:orb,
+                x:impact.x,
+                y:impact.y,
+                alpha:0,
+                scale:1.8,
+                duration:850,
+                ease:"Cubic.easeOut",
+                onComplete:()=>orb.destroy(),
+              });
+            });
+          }else if(frame.phase==="blockers"){
+            frame.blockRoutes.slice(0,8).forEach((route)=>{
+              const attack=frame.attackRoutes.find(entry=>entry.unitId===route.attackerId);
+              if(!attack)return;
+              const attackerStart=seatPoint(attack.controllerSeat,viewerSeat);
+              const defender=seatPoint(attack.defendingSeat,viewerSeat);
+              const impact=collisionPoint(attackerStart,defender);
+              const start=seatPoint(route.controllerSeat,viewerSeat);
+              playCombatLaneFx(this,start,impact,"blockers");
+              const orb=this.add.circle(start.x,start.y,6,tone,.9);
+              this.tweens.add({
+                targets:orb,
+                x:impact.x,
+                y:impact.y,
+                alpha:0,
+                scale:1.6,
+                duration:720,
+                ease:"Cubic.easeOut",
+                onComplete:()=>orb.destroy(),
+              });
+            });
+          }else{
+            const ring=this.add.circle(center.x,center.y,28,tone,.08).setStrokeStyle(3,tone,.8);
+            this.tweens.add({
+              targets:ring,
+              scale:frame.phase==="damage"?3.2:2.4,
+              alpha:0,
+              duration:700,
+              ease:"Sine.easeOut",
+              onComplete:()=>ring.destroy(),
+            });
+          }
+        }
+      }
+
+      const game=new Phaser.Game({
+        type:Phaser.AUTO,
+        parent:host,
+        width:980,
+        height:900,
+        transparent:true,
+        banner:false,
+        scene:CommanderPresentationScene,
+      }) as unknown as PhaserGameHandle;
+
+      if(game.canvas){
+        game.canvas.style.width="100%";
+        game.canvas.style.height="100%";
+        game.canvas.style.pointerEvents="none";
+      }
+      gameRef.current=game;
+    }).catch((error)=>{
+      console.warn("Commander Phaser presentation unavailable; React battlefield remains active.",error);
+    });
+
+    return ()=>{
+      disposed=true;
+      const game=gameRef.current;
+      gameRef.current=null;
+      game?.destroy(true);
+      host.replaceChildren();
+    };
+  },[viewerSeat]);
+
+  useEffect(()=>{
+    if(lastPriorityRevisionRef.current===combat.revision)return;
+    lastPriorityRevisionRef.current=combat.revision;
+    const state={prioritySeat:combat.prioritySeat,reactionWindowOpen:combat.reactionWindowOpen};
+    if(gameRef.current)gameRef.current.events.emit(PRIORITY_EVENT,state);
+    else queuedPriorityFxRef.current.push(state);
+  },[combat.prioritySeat,combat.reactionWindowOpen,combat.revision,viewerSeat]);
+
+  useEffect(()=>{
+    if(gameRef.current)gameRef.current.events.emit(HAND_EVENT,hand);
+    else queuedHandRef.current.push(hand);
+  },[hand,viewerSeat]);
+
+  useEffect(()=>{
+    if(gameRef.current)gameRef.current.events.emit(PERMANENTS_EVENT,permanents);
+    else queuedPermanentsRef.current.push(permanents);
+  },[permanents,viewerSeat]);
+
+  useEffect(()=>{
+    if(gameRef.current)gameRef.current.events.emit(TARGETING_EVENT,targetingFx);
+    else queuedTargetingFxRef.current.push(targetingFx);
+  },[targetingFx,viewerSeat]);
+
+  useEffect(()=>{
+    const previous=previousProjectionRef.current;
+    previousProjectionRef.current=projection;
+    const delta=projectAuthoritativeCombatDelta(previous,projection);
+    if(!delta)return;
+    for(const frame of delta.frames){
+      if(gameRef.current)gameRef.current.events.emit(FRAME_EVENT,frame);
+      else queuedFramesRef.current.push(frame);
+    }
+  },[projection]);
+
+  useEffect(()=>{
+    const next={status:combat.status,winnerSeat:combat.winnerSeat,eliminatedSeats:[...combat.eliminatedSeats].sort((a,b)=>a-b)};
+    const previous=previousOutcomeRef.current;
+    previousOutcomeRef.current=next;
+    if(!previous)return;
+    const newlyEliminated=next.eliminatedSeats.filter(seat=>!previous.eliminatedSeats.includes(seat));
+    if(newlyEliminated.length===0&&previous.status===next.status&&previous.winnerSeat===next.winnerSeat)return;
+    if(gameRef.current)gameRef.current.events.emit(OUTCOME_EVENT,{...next,newlyEliminated});
+  },[combat.status,combat.winnerSeat,combat.eliminatedSeats]);
+
+  useEffect(()=>{
+    const next={activeSeat:combat.activeSeat,turn:combat.turn,round:combat.round,phase:combat.phase};
+    const previous=previousTurnRef.current;
+    previousTurnRef.current=next;
+    if(!previous)return;
+    if(previous.activeSeat===next.activeSeat&&previous.turn===next.turn&&previous.round===next.round&&previous.phase===next.phase)return;
+    if(gameRef.current)gameRef.current.events.emit(TURN_EVENT,next);
+  },[combat.activeSeat,combat.turn,combat.round,combat.phase]);
+
+  useEffect(()=>{
+    if(!resolutionFx||lastResolutionRevisionRef.current===resolutionFx.revision)return;
+    lastResolutionRevisionRef.current=resolutionFx.revision;
+    if(gameRef.current)gameRef.current.events.emit(RESOLUTION_EVENT,resolutionFx);
+    else queuedResolutionFxRef.current.push(resolutionFx);
+  },[resolutionFx,viewerSeat]);
+
+  useEffect(()=>{
+    if(!stackInitializedRef.current){
+      stackInitializedRef.current=true;
+      previousStackRef.current=stack;
+      lastStackRevisionRef.current=combat.revision;
+      return;
+    }
+    if(lastStackRevisionRef.current===combat.revision)return;
+    const previous=previousStackRef.current;
+    const currentIds=new Set(stack.map(item=>item.id));
+    const previousIds=new Set(previous.map(item=>item.id));
+    const entered=stack.filter(item=>!previousIds.has(item.id));
+    const departed=previous.filter(item=>!currentIds.has(item.id));
+    previousStackRef.current=stack;
+    lastStackRevisionRef.current=combat.revision;
+    if(!entered.length&&!departed.length)return;
+    const previousHand=previousHandRef.current;
+    const currentHandIds=new Set(hand.map(card=>card.instanceId));
+    const handDepartures=previousHand.filter(card=>!currentHandIds.has(card.instanceId));
+    const availableDepartures=[...handDepartures];
+    const viewerHandDepartures:Record<string,CommanderPhaserHandCard>={};
+    for(const item of entered){
+      if(item.controllerSeat!==viewerSeat||!item.defId)continue;
+      const index=availableDepartures.findIndex(card=>card.defId===item.defId);
+      if(index<0)continue;
+      viewerHandDepartures[item.id]=availableDepartures.splice(index,1)[0];
+    }
+    previousHandRef.current=hand;
+    const previousPermanentIds=new Set(previousPermanentsRef.current.seats.flatMap(seat=>seat.battlefield.map(object=>object.id)));
+    const arrivals=permanents.seats.flatMap(seat=>seat.battlefield.filter(object=>!previousPermanentIds.has(object.id)).map(object=>({id:object.id,defId:object.defId,seat:seat.seat})));
+    const availableArrivals=[...arrivals];
+    const battlefieldArrivals:Record<string,{id:string;seat:number;defId:string}>={};
+    for(const item of departed){
+      const index=availableArrivals.findIndex(object=>(item.sourceId&&object.id===item.sourceId)||Boolean(item.defId&&object.defId===item.defId));
+      if(index<0)continue;
+      battlefieldArrivals[item.id]=availableArrivals.splice(index,1)[0];
+    }
+    previousPermanentsRef.current=permanents;
+    const fx:CommanderPhaserStackFx={revision:combat.revision,entered,departed,viewerHandDepartures,battlefieldArrivals};
+    if(gameRef.current)gameRef.current.events.emit(STACK_EVENT,fx);
+    else queuedStackFxRef.current.push(fx);
+  },[combat.revision,stack,hand,permanents,viewerSeat]);
+
+  useEffect(()=>{
+    previousHandRef.current=hand;
+  },[hand]);
+
+  useEffect(()=>{
+    previousPermanentsRef.current=permanents;
+  },[permanents]);
+
+  return <div
+    ref={hostRef}
+    className="pointer-events-none absolute inset-0 z-[15] overflow-hidden rounded-[2rem]"
+    aria-hidden="true"
+    data-commander-phaser-runtime="presentation-only"
+  />;
+}

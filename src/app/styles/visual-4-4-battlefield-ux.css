@@ -1,0 +1,528 @@
+/* ========================================================================== 
+   RuneForge Visual 4.4 — Battlefield UX
+   Presentation-only clarity pass. Reuses authoritative match phase, targeting,
+   reaction, activated-ability and forecast state already projected by the UI.
+   No gameplay geometry, engine authority or rules are changed here.
+   ========================================================================== */
+
+.tcg-arena {
+  --rf-v44-main: 106, 232, 190;
+  --rf-v44-combat: 251, 146, 60;
+  --rf-v44-response: 167, 139, 250;
+  --rf-v44-opponent: 148, 163, 184;
+  --rf-v44-danger: 251, 113, 133;
+  --rf-v44-phase: var(--rf-v44-opponent);
+}
+
+/* Phase ownership --------------------------------------------------------- */
+.tcg-arena .match-command-rail {
+  position: relative;
+  isolation: isolate;
+  border-color: rgba(255, 255, 255, .09);
+  background:
+    linear-gradient(90deg, rgba(255, 255, 255, .025), rgba(255, 255, 255, .01)),
+    rgba(3, 7, 12, .76);
+  box-shadow: inset 0 1px rgba(255, 255, 255, .035);
+}
+
+.tcg-arena .match-command-rail::after {
+  content: "";
+  position: absolute;
+  inset: auto 10px 0;
+  height: 1px;
+  opacity: .72;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(var(--rf-v44-phase), .9), transparent);
+}
+
+.tcg-arena .match-command-rail[data-phase="main"] { --rf-v44-phase: var(--rf-v44-main); }
+.tcg-arena .match-command-rail[data-phase="combat"] { --rf-v44-phase: var(--rf-v44-combat); }
+.tcg-arena .match-command-rail[data-phase="response"] { --rf-v44-phase: var(--rf-v44-response); }
+.tcg-arena .match-command-rail[data-phase="opponent"] { --rf-v44-phase: var(--rf-v44-opponent); }
+.tcg-arena .match-command-rail[data-phase="gameover"] { --rf-v44-phase: 235, 199, 126; }
+
+.tcg-arena .match-phase-track span {
+  position: relative;
+  opacity: .48;
+  filter: saturate(.65);
+  transition:
+    opacity .18s ease,
+    background-color .18s ease,
+    border-color .18s ease,
+    color .18s ease,
+    filter .18s ease;
+}
+
+.tcg-arena .match-phase-track span[aria-current="step"] {
+  opacity: 1;
+  filter: none;
+  color: rgb(var(--rf-v44-phase));
+  background: rgba(var(--rf-v44-phase), .1);
+  border-color: rgba(var(--rf-v44-phase), .28);
+  text-shadow: 0 0 14px rgba(var(--rf-v44-phase), .28);
+}
+
+.tcg-arena .match-phase-track span[aria-current="step"]::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  flex: 0 0 5px;
+  border-radius: 999px;
+  background: rgb(var(--rf-v44-phase));
+  box-shadow: 0 0 10px rgba(var(--rf-v44-phase), .85);
+}
+
+.tcg-arena .match-command-rail > p {
+  color: rgba(241, 245, 249, .88);
+}
+
+/* Action ownership -------------------------------------------------------- */
+.tcg-arena[data-match-phase="main"] .tcg-actions :is(.btn-primary, .btn-attack):not(:disabled) {
+  border-color: rgba(var(--rf-v44-main), .38);
+  box-shadow:
+    0 0 0 1px rgba(var(--rf-v44-main), .08),
+    0 0 18px rgba(var(--rf-v44-main), .09);
+}
+
+.tcg-arena[data-match-phase="combat"] .tcg-actions :is(.btn-primary, .btn-attack):not(:disabled) {
+  border-color: rgba(var(--rf-v44-combat), .46);
+  box-shadow:
+    0 0 0 1px rgba(var(--rf-v44-combat), .08),
+    0 0 20px rgba(var(--rf-v44-combat), .11);
+}
+
+.tcg-arena[data-match-phase="opponent"] .tcg-actions button:disabled {
+  opacity: .55;
+  filter: saturate(.65);
+}
+
+/* Priority / reaction stack ---------------------------------------------- */
+.tcg-arena[data-match-phase="response"] .reaction-stack {
+  border-color: rgba(var(--rf-v44-response), .45);
+  box-shadow:
+    0 16px 48px rgba(0, 0, 0, .38),
+    0 0 28px rgba(var(--rf-v44-response), .12);
+}
+
+.tcg-arena[data-match-phase="response"] .reaction-stack-heading > div > span {
+  color: rgb(var(--rf-v44-response));
+  text-shadow: 0 0 12px rgba(var(--rf-v44-response), .34);
+}
+
+.tcg-arena[data-match-phase="response"] .reaction-frames .top {
+  outline: 1px solid rgba(var(--rf-v44-response), .5);
+  outline-offset: 1px;
+  box-shadow: 0 0 24px rgba(var(--rf-v44-response), .17);
+}
+
+.tcg-arena[data-match-phase="response"] .reaction-stack > .btn-primary:not(:disabled) {
+  border-color: rgba(var(--rf-v44-response), .5);
+  box-shadow:
+    0 0 0 1px rgba(var(--rf-v44-response), .18),
+    0 0 24px rgba(var(--rf-v44-response), .18);
+  animation: rf-v44-priority-pulse 1.8s ease-in-out infinite;
+}
+
+/* Keep reaction decisions readable without changing the stack mechanics. */
+.tcg-arena .reaction-stack[data-reaction-window="true"] {
+  box-sizing: border-box;
+  width: min(620px, calc(100vw - 24px));
+  max-height: none;
+  overflow: visible;
+  padding: clamp(12px, 2vw, 20px);
+  border-radius: 18px;
+  background: linear-gradient(160deg, rgba(18, 25, 43, .83), rgba(7, 12, 25, .78));
+  backdrop-filter: blur(10px);
+}
+.tcg-arena .reaction-stack .reaction-guidance {
+  margin-top: 6px;
+  max-width: 38ch;
+  color: #cbd5e1;
+  font-size: 11px;
+  line-height: 1.45;
+}
+.tcg-arena .reaction-stack .reaction-frames {
+  max-width: 100%;
+  overflow-x: visible;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.tcg-arena .reaction-stack > .btn-primary {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 12px;
+  white-space: normal;
+}
+.tcg-arena .reaction-card-preview { display: flex; gap: 12px; align-items: center; padding: 10px; margin-top: 10px; border: 1px solid rgba(167,139,250,.34); border-radius: 12px; background: rgba(4,8,20,.38); }
+.tcg-arena .reaction-card-art { flex: 0 0 64px; width: 64px; height: 88px; border-radius: 8px; background-size: cover; background-position: center; border: 1px solid rgba(255,255,255,.22); }
+.tcg-arena .reaction-card-summary { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 4px; }
+.tcg-arena .reaction-card-summary > strong { font-size: 15px; color: #fff; }
+.tcg-arena .reaction-card-summary > span { font-size: 11px; color: #cbd5e1; }
+.tcg-arena .reaction-card-summary .reaction-card-eyebrow { color: #c4b5fd; font-size: 10px; }
+.tcg-arena .reaction-card-details summary { cursor: pointer; color: #f5d475; font-size: 11px; font-weight: 700; }
+.tcg-arena .reaction-card-tooltip { margin-top: 8px; padding: 10px; border: 1px solid rgba(255,255,255,.14); border-radius: 10px; background: rgba(8,13,27,.88); font-size: 12px; }
+@media (max-height: 650px) { .tcg-arena .reaction-stack[data-reaction-window="true"] { padding: 10px; } }
+@media (max-width: 600px) { .tcg-arena .reaction-card-art { flex-basis: 48px; width: 48px; height: 66px; } .tcg-arena .reaction-card-preview { gap: 8px; padding: 8px; } }
+
+/* Target selection -------------------------------------------------------- */
+.tcg-arena .targeting-hud {
+  --rf-v44-target: 244, 199, 91;
+  border-color: rgba(var(--rf-v44-target), .44);
+  box-shadow:
+    0 18px 48px rgba(0, 0, 0, .38),
+    0 0 26px rgba(var(--rf-v44-target), .13);
+}
+
+.tcg-arena .targeting-hud[data-targeting-mode="reaction"] { --rf-v44-target: var(--rf-v44-response); }
+.tcg-arena .targeting-hud[data-targeting-mode="challenge"] { --rf-v44-target: var(--rf-v44-combat); }
+.tcg-arena .targeting-hud[data-targeting-mode="block"] { --rf-v44-target: 96, 165, 250; }
+.tcg-arena .targeting-hud[data-targeting-mode="sentinela"] { --rf-v44-target: 103, 232, 249; }
+
+.tcg-arena .targeting-hud-icon {
+  filter: drop-shadow(0 0 8px rgba(var(--rf-v44-target), .6));
+}
+
+.tcg-arena .targeting-hud b {
+  color: rgb(var(--rf-v44-target));
+}
+
+/* Activated abilities ----------------------------------------------------- */
+.tcg-arena [data-activated-ability-tray] button:not(:disabled) {
+  border-color: rgba(var(--rf-v44-main), .42);
+  box-shadow:
+    inset 0 0 0 1px rgba(var(--rf-v44-main), .05),
+    0 0 14px rgba(var(--rf-v44-main), .08);
+}
+
+.tcg-arena [data-activated-ability-tray] button:disabled {
+  opacity: .62;
+  filter: saturate(.62);
+}
+
+.tcg-arena [data-activated-ability-tray] button:not(:disabled):hover,
+.tcg-arena [data-activated-ability-tray] button:not(:disabled):focus-visible {
+  border-color: rgba(var(--rf-v44-main), .66);
+  box-shadow: 0 0 18px rgba(var(--rf-v44-main), .16);
+}
+
+/* Attack forecast --------------------------------------------------------- */
+.tcg-arena .attack-forecast {
+  border-color: rgba(148, 163, 184, .22);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .025);
+}
+
+.tcg-arena .attack-forecast[data-pressure-band="medium"] {
+  border-color: rgba(250, 204, 21, .29);
+}
+
+.tcg-arena .attack-forecast[data-pressure-band="high"] {
+  border-color: rgba(var(--rf-v44-combat), .4);
+  box-shadow: 0 0 20px rgba(var(--rf-v44-combat), .09);
+}
+
+.tcg-arena .attack-forecast[data-pressure-band="critical"] {
+  border-color: rgba(var(--rf-v44-danger), .48);
+  box-shadow: 0 0 24px rgba(var(--rf-v44-danger), .13);
+}
+
+.tcg-arena .attack-forecast[data-pressure-band="high"] strong {
+  color: rgb(var(--rf-v44-combat));
+}
+
+.tcg-arena .attack-forecast[data-pressure-band="critical"] strong {
+  color: rgb(var(--rf-v44-danger));
+  text-shadow: 0 0 14px rgba(var(--rf-v44-danger), .28);
+}
+
+/* Keyboard and accessibility --------------------------------------------- */
+.tcg-arena :is(button, select, [role="button"]):focus-visible {
+  outline: 2px solid rgba(125, 211, 252, .95);
+  outline-offset: 2px;
+}
+
+@keyframes rf-v44-priority-pulse {
+  0%, 100% { filter: brightness(1); }
+  50% { filter: brightness(1.12); }
+}
+
+/* Responsive containment: clarity may never grow the page. */
+@media (max-width: 900px) {
+  .tcg-arena .match-command-rail > p {
+    max-width: 42vw;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .tcg-arena .reaction-stack,
+  .tcg-arena .targeting-hud {
+    max-width: calc(100vw - 12px);
+  }
+}
+
+@media (max-width: 600px) and (orientation: portrait) {
+  .tcg-arena .match-phase-track span:not([aria-current="step"]) {
+    opacity: .32;
+  }
+
+  .tcg-arena .match-phase-track span[aria-current="step"] {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tcg-arena[data-match-phase="response"] .reaction-stack > .btn-primary:not(:disabled) {
+    animation: none;
+  }
+
+  .tcg-arena .match-phase-track span {
+    transition: none;
+  }
+}
+
+.tcg-arena[data-performance="low"] .reaction-stack,
+.tcg-arena[data-performance="low"] .targeting-hud,
+.tcg-arena[data-performance="low"] .attack-forecast,
+.tcg-arena[data-fx="reduced"] .reaction-stack,
+.tcg-arena[data-fx="reduced"] .targeting-hud {
+  box-shadow: none;
+}
+
+/* Reaction overlay lives outside clipped board layers; controls must remain reachable. */
+.tcg-arena.reaction-portal[data-reaction-portal="true"] { position: fixed !important; inset: 0 !important; z-index: 220 !important; pointer-events: none; width: 100vw; height: 100dvh; overflow: visible !important; background: transparent !important; border: 0 !important; transform: none !important; }
+.tcg-arena.reaction-portal .reaction-stack[data-reaction-window="true"] { position: fixed !important; top: 50% !important; left: 50% !important; right: auto !important; bottom: auto !important; transform: translate(-50%, -50%) !important; z-index: 221 !important; pointer-events: auto; box-sizing: border-box; width: min(560px, calc(100vw - 24px)); max-width: calc(100vw - 24px); max-height: none !important; overflow: visible !important; padding: 12px 16px; background: linear-gradient(160deg, rgba(18,25,43,.84), rgba(7,12,25,.8)); backdrop-filter: blur(10px); }
+.tcg-arena.reaction-portal .reaction-stack-heading { margin-bottom: 4px; }
+.tcg-arena.reaction-portal .reaction-stack .reaction-guidance { margin-top: 3px; max-width: none; }
+.tcg-arena.reaction-portal .reaction-card-preview { margin-top: 6px; padding: 7px; }
+.tcg-arena.reaction-portal .reaction-frames { margin-top: 6px; }
+.tcg-arena.reaction-portal .reaction-stack > .btn-primary { margin-top: 7px; min-height: 38px; }
+.tcg-arena.reaction-portal .reaction-card-details[open] .reaction-card-tooltip { position: absolute; left: calc(100% + 10px); top: 0; width: min(360px, calc(100vw - 24px)); max-height: 80dvh; overflow-y: auto; box-shadow: 0 18px 48px rgba(0,0,0,.65); }
+@media (max-width: 1100px) { .tcg-arena.reaction-portal .reaction-card-details[open] .reaction-card-tooltip { left: auto; right: 0; top: calc(100% + 8px); } }
+@media (max-height: 650px) { .tcg-arena.reaction-portal .reaction-stack[data-reaction-window="true"] { padding: 8px 12px; } .tcg-arena.reaction-portal .reaction-stack .reaction-guidance { display: none; } .tcg-arena.reaction-portal .reaction-card-art { width: 42px; height: 58px; flex-basis: 42px; } }
+
+/* Reaction window final containment: compact, readable and viewport-safe.
+   The portal remains outside the clipped battlefield and does not modify rules. */
+.tcg-arena.reaction-portal .reaction-stack[data-reaction-window="true"] {
+  width: min(480px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px) !important;
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  background: linear-gradient(160deg, rgba(18,25,43,.89), rgba(7,12,25,.85));
+}
+.tcg-arena.reaction-portal .reaction-stack-heading h3 { font-size: 15px; line-height: 1.2; }
+.tcg-arena.reaction-portal .reaction-stack .reaction-guidance { font-size: 10px; line-height: 1.25; }
+.tcg-arena.reaction-portal .reaction-card-art { width: 48px; height: 66px; flex-basis: 48px; }
+.tcg-arena.reaction-portal .reaction-card-preview { gap: 8px; }
+.tcg-arena.reaction-portal .reaction-card-summary > strong { font-size: 13px; }
+.tcg-arena.reaction-portal [data-reaction-playable-cards="true"] > div:nth-child(2) {
+  flex-wrap: wrap;
+  overflow-x: visible;
+  max-height: none;
+}
+.tcg-arena.reaction-portal [data-reaction-playable-cards="true"] button[data-reaction-playable-card] {
+  min-width: 88px;
+  max-width: 104px;
+  flex: 1 1 88px;
+}
+.tcg-arena.reaction-portal .reaction-card-details { position: relative; }
+.tcg-arena.reaction-portal .reaction-card-details[open] .reaction-card-tooltip {
+  position: fixed;
+  z-index: 230;
+  top: 12px;
+  right: 12px;
+  left: auto;
+  width: min(340px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  box-shadow: 0 18px 48px rgba(0,0,0,.65);
+}
+@media (max-width: 900px) {
+  .tcg-arena.reaction-portal .reaction-card-details[open] .reaction-card-tooltip {
+    position: static;
+    width: 100%;
+    max-height: none;
+    overflow: visible;
+    box-shadow: none;
+  }
+}
+@media (max-height: 600px) {
+  .tcg-arena.reaction-portal .reaction-stack[data-reaction-window="true"] { top: 12px !important; transform: translateX(-50%) !important; }
+  .tcg-arena.reaction-portal .reaction-stack .reaction-guidance { display: none; }
+}
+
+/* Combat preview: compact horizontal pairs inside the existing neutral battlefield.
+   The short-desktop foundation gives this region only ~64px; combat needs a
+   bounded overlay so previews never push into either deployment row. */
+.tcg-arena div:has(> .combat-lanes) {
+  min-height: 0;
+  isolation: isolate;
+}
+.tcg-arena div:has(> .combat-lanes) > .combat-lanes {
+  position: absolute !important;
+  left: 8px !important;
+  right: 8px !important;
+  top: 50% !important;
+  bottom: auto !important;
+  transform: translateY(-50%) !important;
+  z-index: 24;
+  display: flex;
+  flex-flow: row nowrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  max-height: calc(100% - 8px);
+  overflow-x: auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px 6px;
+}
+.tcg-arena div:has(> .combat-lanes) .combat-lane {
+  position: relative !important;
+  inset: auto !important;
+  transform: none !important;
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, auto));
+  grid-template-rows: auto auto auto;
+  align-items: center;
+  justify-items: center;
+  gap: 2px 7px;
+  width: auto;
+  max-width: min(100%, 240px);
+  max-height: 100%;
+  overflow: visible;
+  box-sizing: border-box;
+}
+.tcg-arena div:has(> .combat-lanes) .combat-lane > header,
+.tcg-arena div:has(> .combat-lanes) .combat-lane > footer { grid-column: 1 / -1; }
+.tcg-arena div:has(> .combat-lanes) .combat-lane > .combat-lane-vector { display: none; }
+.tcg-arena div:has(> .combat-lanes) .combat-lane .card-shell {
+  width: var(--rf-v4-board-card-w, 72px);
+  height: var(--rf-v4-board-card-h, 102px);
+}
+.tcg-arena div:has(> .combat-lanes) .targeting-hud[data-targeting-mode="block"] {
+  z-index: 32;
+}
+@media (min-width: 901px) and (max-height: 900px) {
+  .tcg-arena[data-match-phase="combat"] .tcg-row[data-bench-side="ai"] + .relative.flex-1 {
+    min-height: 152px !important;
+    flex: 1 1 152px !important;
+    overflow: hidden;
+  }
+  .tcg-arena[data-match-phase="combat"] .match-last-action { display: none; }
+  .tcg-arena[data-match-phase="combat"] div:has(> .combat-lanes) > .mb-2 { margin-bottom: 0; }
+}
+@media (max-width: 900px) {
+  .tcg-arena div:has(> .combat-lanes) > .combat-lanes { justify-content: flex-start; }
+}
+
+/* Battlefield 2.0 — combat lane ownership cues (desktop paint only).
+   Preserve the existing compact paired layout, scroll and hitboxes. */
+@media (min-width: 901px) and (pointer: fine) {
+  .tcg-arena[data-match-phase="combat"] .combat-lanes[data-combat-side="attack"] .combat-lane {
+    background: linear-gradient(180deg, rgba(251, 146, 60, .085), rgba(251, 146, 60, .018));
+    border-radius: 10px;
+    box-shadow: inset 0 0 0 1px rgba(251, 146, 60, .19);
+  }
+
+  .tcg-arena[data-match-phase="combat"] .combat-lanes[data-combat-side="defense"] .combat-lane {
+    background: linear-gradient(180deg, rgba(139, 233, 255, .085), rgba(139, 233, 255, .018));
+    border-radius: 10px;
+    box-shadow: inset 0 0 0 1px rgba(139, 233, 255, .2);
+  }
+
+  .tcg-arena[data-match-phase="combat"] .combat-lane :is(button, [role="button"]):focus-visible {
+    outline: 2px solid #8be9ff;
+    outline-offset: 2px;
+  }
+}
+
+/* Battlefield 2.0 — emphasize existing combat confirmation without touching frozen JSX. */
+@media (min-width: 901px) and (pointer: fine) {
+  .tcg-arena[data-match-phase="combat"] .tcg-actions :is(.btn-attack, .btn-primary):not(:disabled) {
+    outline: 1px solid rgba(251, 191, 90, .28);
+    outline-offset: 2px;
+    text-shadow: 0 1px 10px rgba(251, 191, 90, .24);
+  }
+  .tcg-arena[data-match-phase="combat"] .tcg-actions :is(.btn-attack, .btn-primary):focus-visible {
+    outline: 2px solid #fbbf5a;
+    outline-offset: 3px;
+  }
+}
+
+/* Battlefield 2.0 — make existing card states legible in combat, paint only.
+   The engine and CardView remain the sole source of selection/target legality. */
+@media (min-width: 901px) and (pointer: fine) {
+  .tcg-arena[data-match-phase="combat"] .card-shell[data-card-state="selected"] {
+    box-shadow: 0 0 0 2px rgba(251, 191, 90, .85), 0 0 18px rgba(251, 146, 60, .32);
+    filter: brightness(1.09);
+  }
+  .tcg-arena[data-match-phase="combat"] .card-shell[data-card-state="targetable"] {
+    box-shadow: 0 0 0 2px rgba(139, 233, 255, .8), 0 0 16px rgba(139, 233, 255, .24);
+  }
+  .tcg-arena[data-match-phase="combat"] .card-shell[data-card-state="attacking"] {
+    box-shadow: 0 0 0 2px rgba(251, 113, 133, .8), 0 0 16px rgba(251, 113, 133, .24);
+  }
+  .tcg-arena[data-match-phase="combat"] .card-shell.card-interactive:focus-visible {
+    outline: 3px solid #8be9ff;
+    outline-offset: 3px;
+  }
+}
+
+/* Battlefield 2.0 — outcome legibility. Consume existing CombatLane data-outcome only. */
+@media (min-width: 901px) and (pointer: fine) {
+  .tcg-arena[data-match-phase="combat"] .combat-lane[data-outcome="favorable"] {
+    box-shadow: inset 0 0 0 1px rgba(110, 231, 183, .44);
+  }
+  .tcg-arena[data-match-phase="combat"] .combat-lane[data-outcome="favorable"] > header b {
+    color: #a7f3d0;
+  }
+  .tcg-arena[data-match-phase="combat"] .combat-lane[data-outcome="danger"] {
+    box-shadow: inset 0 0 0 1px rgba(251, 113, 133, .48);
+  }
+  .tcg-arena[data-match-phase="combat"] .combat-lane[data-outcome="danger"] > header b {
+    color: #fda4af;
+  }
+  .tcg-arena[data-match-phase="combat"] .combat-lane[data-outcome="trade"] {
+    box-shadow: inset 0 0 0 1px rgba(251, 191, 90, .45);
+  }
+  .tcg-arena[data-match-phase="combat"] .combat-lane[data-outcome="trade"] > header b {
+    color: #fde68a;
+  }
+  .tcg-arena[data-match-phase="combat"] .combat-lane[data-outcome="clash"] > header b {
+    color: #c4b5fd;
+  }
+  .tcg-arena[data-match-phase="combat"] .combat-lane[data-outcome="unblocked"] > header b {
+    color: #93c5fd;
+  }
+}
+
+/* Battlefield 2.0 — improve existing combat damage forecast readability.
+   Pure typography and color; no layout, hitbox, or combat calculation changes. */
+@media (min-width: 901px) and (pointer: fine) {
+  .tcg-arena[data-match-phase="combat"] .combat-lane > footer {
+    color: #e2e8f0;
+    font-weight: 600;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, .65);
+  }
+  .tcg-arena[data-match-phase="combat"] .combat-lane[data-outcome="danger"] > footer {
+    color: #fecdd3;
+  }
+  .tcg-arena[data-match-phase="combat"] .combat-lane[data-outcome="favorable"] > footer {
+    color: #d1fae5;
+  }
+  .tcg-arena[data-match-phase="combat"] .combat-lane[data-outcome="trade"] > footer {
+    color: #fef3c7;
+  }
+  .tcg-arena[data-match-phase="combat"] .combat-lane > footer strong {
+    color: #fbbf5a;
+    font-weight: 800;
+  }
+  .tcg-arena[data-match-phase="combat"] .combat-nexus-target > b {
+    color: #fef3c7;
+    text-shadow: 0 1px 8px rgba(251, 191, 90, .42);
+  }
+}
